@@ -1,7 +1,9 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.Extensions.Options;
 using ReliableChatServer.Data;
 using ReliableChatServer.Models;
+using ReliableChatServer.Options;
 using ReliableChatServer.Services.Implementations;
 
 namespace ReliableChatServer.UnitTests;
@@ -64,24 +66,34 @@ private static async Task AddMessageAsync(
     await db.Messages.AddAsync(message);
 }
 
+private static SyncService CreateService(AppDbContext db)
+{
+    var access = new RoomAccessService(db);
+
+    var options = Options.Create(new ChatOptions
+    {
+        MaxPageSize = 100
+    });
+
+    return new SyncService(db, access, options);
+}
+
 [Fact]
 public async Task GetMissedMessages_ShouldReturnMessagesAfterLastSequence()
 {
     await using var db = CreateDbContext();
-
     var (room, owner) = await CreateRoomAsync(db);
 
     await AddMessageAsync(db, room, owner, 1);
     await AddMessageAsync(db, room, owner, 2);
     await AddMessageAsync(db, room, owner, 3);
     await AddMessageAsync(db, room, owner, 4);
-
     await db.SaveChangesAsync();
 
-    var service = new SyncService(db);
+    var service = CreateService(db);
 
     var result = await service.GetMissedMessagesAsync(
-        room.Id, 2, 10);
+        room.Id, owner.Id, 2, 10);
 
     Assert.Equal(2, result.Messages.Count);
     Assert.Equal(3, result.Messages[0].SequenceNumber);
@@ -93,19 +105,17 @@ public async Task GetMissedMessages_ShouldReturnMessagesAfterLastSequence()
 public async Task GetMissedMessages_ShouldReturnMessagesInSequenceOrder()
 {
     await using var db = CreateDbContext();
-
     var (room, owner) = await CreateRoomAsync(db);
 
     await AddMessageAsync(db, room, owner, 3);
     await AddMessageAsync(db, room, owner, 1);
     await AddMessageAsync(db, room, owner, 2);
-
     await db.SaveChangesAsync();
 
-    var service = new SyncService(db);
+    var service = CreateService(db);
 
     var result = await service.GetMissedMessagesAsync(
-        room.Id, 0, 10);
+        room.Id, owner.Id, 0, 10);
 
     Assert.Equal(
         new long[] { 1, 2, 3 },
@@ -118,7 +128,6 @@ public async Task GetMissedMessages_ShouldReturnMessagesInSequenceOrder()
 public async Task GetMissedMessages_ShouldSetHasMoreWhenMoreMessagesExist()
 {
     await using var db = CreateDbContext();
-
     var (room, owner) = await CreateRoomAsync(db);
 
     for (long i = 1; i <= 4; i++)
@@ -126,10 +135,10 @@ public async Task GetMissedMessages_ShouldSetHasMoreWhenMoreMessagesExist()
 
     await db.SaveChangesAsync();
 
-    var service = new SyncService(db);
+    var service = CreateService(db);
 
     var result = await service.GetMissedMessagesAsync(
-        room.Id, 0, 2);
+        room.Id, owner.Id, 0, 2);
 
     Assert.Equal(2, result.Messages.Count);
     Assert.True(result.HasMore);
@@ -139,18 +148,15 @@ public async Task GetMissedMessages_ShouldSetHasMoreWhenMoreMessagesExist()
 public async Task GetMissedMessages_ShouldReturnFalseHasMoreAtExactBoundary()
 {
     await using var db = CreateDbContext();
-
     var (room, owner) = await CreateRoomAsync(db);
 
     await AddMessageAsync(db, room, owner, 1);
     await AddMessageAsync(db, room, owner, 2);
-
     await db.SaveChangesAsync();
 
-    var service = new SyncService(db);
+    var service = CreateService(db);
 
-    var result = await service.GetMissedMessagesAsync(
-        room.Id, 0, 2);
+    var result = await service.GetMissedMessagesAsync(room.Id, owner.Id, 0, 2);
 
     Assert.Equal(2, result.Messages.Count);
     Assert.False(result.HasMore);
@@ -160,30 +166,32 @@ public async Task GetMissedMessages_ShouldReturnFalseHasMoreAtExactBoundary()
 public async Task GetMissedMessages_ShouldRejectNegativeLastSequence()
 {
     await using var db = CreateDbContext();
+    var (room, owner) = await CreateRoomAsync(db);
 
-    var service = new SyncService(db);
+    var service = CreateService(db);
 
-    await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() =>service.GetMissedMessagesAsync(
-            Guid.NewGuid(), -1, 10));
+    await Assert.ThrowsAsync<ValidationException>(() =>
+        service.GetMissedMessagesAsync(
+            room.Id, owner.Id, -1, 10));
 }
 
 [Fact]
 public async Task GetMissedMessages_ShouldRejectInvalidLimit()
 {
     await using var db = CreateDbContext();
+    var (room, owner) = await CreateRoomAsync(db);
 
-    var service = new SyncService(db);
+    var service = CreateService(db);
 
-    await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() =>
+    await Assert.ThrowsAsync<ValidationException>(() =>
         service.GetMissedMessagesAsync(
-            Guid.NewGuid(), 0, 0));
+            room.Id, owner.Id, 0, 0));
 }
 
 [Fact]
 public async Task GetMissedMessages_ShouldNotExceedMaximumPageSize()
 {
     await using var db = CreateDbContext();
-
     var (room, owner) = await CreateRoomAsync(db);
 
     for (long i = 1; i <= 101; i++)
@@ -191,10 +199,10 @@ public async Task GetMissedMessages_ShouldNotExceedMaximumPageSize()
 
     await db.SaveChangesAsync();
 
-    var service = new SyncService(db);
+    var service = CreateService(db);
 
     var result = await service.GetMissedMessagesAsync(
-        room.Id, 0, 500);
+        room.Id, owner.Id, 0, 500);
 
     Assert.Equal(100, result.Messages.Count);
     Assert.True(result.HasMore);
