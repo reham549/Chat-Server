@@ -1,4 +1,4 @@
-Musing Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using ReliableChatServer.DTOs.Rooms;
 using ReliableChatServer.Extensions;
