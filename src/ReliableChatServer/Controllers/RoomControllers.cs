@@ -9,7 +9,7 @@ namespace ReliableChatServer.Controllers;
 [ApiController]
 [Route("api/rooms")]
 [Authorize]
-public sealed class RoomsController(IRoomService roomService)
+public sealed class RoomsController(IRoomService roomService, IMessageService messageService)
 : ControllerBase
 {
 [HttpPost]
@@ -63,5 +63,12 @@ public async Task<IActionResult> RemoveMember(
         callerId, roomId, userId, cancellationToken);
 
     return NoContent();
+}
+
+[HttpGet("{roomId:guid}/messages")]
+public async Task<IActionResult> GetMessages(Guid roomId, CancellationToken cancellationToken,
+    [FromQuery] long afterSequence = 0, [FromQuery] int? limit = null)
+{
+    return Ok(await messageService.GetHistoryAsync(roomId, User.GetUserId(), afterSequence, limit, cancellationToken));
 }
 }

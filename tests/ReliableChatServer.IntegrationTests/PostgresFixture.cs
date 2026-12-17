@@ -13,6 +13,9 @@ public sealed class ChatApplicationFactory(string connectionString, string envir
     {
         builder.UseEnvironment(environment);
         builder.UseSetting("ConnectionStrings:DefaultConnection", connectionString);
+        builder.UseSetting("Jwt:SigningKey", "Integration-test-signing-key-only-at-least-32-bytes");
+        builder.UseSetting("Jwt:Issuer", "ReliableChatTests");
+        builder.UseSetting("Jwt:Audience", "ReliableChatTestClients");
     }
 }
 

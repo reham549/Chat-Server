@@ -4,24 +4,27 @@ using ReliableChatServer.DTOs.Rooms;
 using ReliableChatServer.Exceptions;
 using ReliableChatServer.Models;
 using ReliableChatServer.Services.Interfaces;
+using ReliableChatServer.Constants;
+using Microsoft.AspNetCore.SignalR;
+using ReliableChatServer.Hubs;
 
 namespace ReliableChatServer.Services.Implementations;
 
-public sealed class RoomService(AppDbContext db) : IRoomService
+public sealed class RoomService(AppDbContext db, IConnectionTracker tracker, IHubContext<ChatHub, IChatClient> hub) : IRoomService
 {
 public async Task<RoomResponse> CreateRoomAsync(
 Guid callerId,
 CreateRoomRequest request,
 CancellationToken cancellationToken = default)
 {
-var name = request.Name.Trim();
+var name = request.Name?.Trim();
 
-    if (string.IsNullOrWhiteSpace(name))
+    if (string.IsNullOrWhiteSpace(name) || name.Length > StorageLimits.RoomName)
     {
         throw new ValidationException(
             new Dictionary<string, string[]>
             {
-                ["Name"] = ["Room name is required."]
+                ["Name"] = [$"Room name is required and must not exceed {StorageLimits.RoomName} characters."]
             });
     }
 
@@ -165,9 +168,16 @@ public async Task RemoveMemberAsync(
         throw new ForbiddenException("You can only remove yourself from this room.");
     }
 
+    using var roomLock = await tracker.LockRoomAsync(roomId, cancellationToken);
     db.RoomMembers.Remove(membership);
 
     await db.SaveChangesAsync(cancellationToken);
+    // Complete eviction even if the REST caller disconnects after the database save.
+    foreach (var connectionId in tracker.GetConnections(memberId, roomId))
+    {
+        await hub.Groups.RemoveFromGroupAsync(connectionId, SignalREvents.GroupName(roomId));
+        tracker.Untrack(memberId, roomId, connectionId);
+    }
 }
 
 private static RoomResponse MapToResponse(

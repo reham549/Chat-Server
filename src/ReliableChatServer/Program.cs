@@ -12,6 +12,8 @@ using ReliableChatServer.Middleware;
 using ReliableChatServer.Options;
 using ReliableChatServer.Services.Implementations;
 using ReliableChatServer.Services.Interfaces;
+using ReliableChatServer.Constants;
+using ReliableChatServer.Hubs;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -58,6 +60,7 @@ builder.Services.AddScoped<IPasswordHasher<ReliableChatServer.Models.User>,
 // Authentication
 builder.Services.AddScoped<IRoomService, RoomService>();
 builder.Services.AddScoped<IRoomAccessService, RoomAccessService>();
+builder.Services.AddScoped<IMessageService, MessageService>();
 builder.Services.AddScoped<ISyncService, SyncService>();
 builder.Services
 .AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
@@ -84,6 +87,14 @@ ValidIssuer = jwtOptions.Issuer,
 builder.Services.AddAuthorization();
 
 builder.Services.AddControllers();
+builder.Services.AddSignalR();
+builder.Services.AddSingleton<IConnectionTracker, ConnectionTracker>();
+builder.Services.AddOptions<ChatOptions>().BindConfiguration(ChatOptions.SectionName)
+    .Validate(options => options.MaxMessageLength > 0 && options.MaxMessageLength <= StorageLimits.MessageContent,
+        "Chat:MaxMessageLength must be positive and no greater than the schema content limit.")
+    .Validate(options => options.PageSize > 0 && options.MaxPageSize > 0 && options.PageSize <= options.MaxPageSize,
+        "Chat page sizes must be positive and PageSize must not exceed MaxPageSize.")
+    .ValidateOnStart();
 builder.Services.AddProblemDetails();
 
 builder.Services.AddValidatorsFromAssemblyContaining<AppDbContext>();
@@ -134,6 +145,7 @@ app.UseAuthentication();
 app.UseAuthorization();
 
 app.MapControllers();
+app.MapHub<ChatHub>(SignalREvents.HubPath);
 
 app.MapHealthChecks("/health");
 

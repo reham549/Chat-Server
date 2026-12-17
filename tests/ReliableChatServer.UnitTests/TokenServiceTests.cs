@@ -35,7 +35,7 @@ public void CreateToken_generates_valid_HS256_token_with_expected_claims()
         PasswordHash = "test-password-hash"
     };
 
-    var service = new TokenService(Options.Create(options));
+    var service = new TokenService(Microsoft.Extensions.Options.Options.Create(options));
 
     // Act
     var (accessToken, expiresAt) = service.CreateToken(user);

@@ -1,16 +1,13 @@
-using ReliableChatServer.Models;
+using ReliableChatServer.DTOs.Messages;
 
 namespace ReliableChatServer.Services.Interfaces;
 
 public interface ISyncService
 {
-    Task<MissedMessagesPage> GetMissedMessagesAsync(
+    Task<CatchUpPage> GetMissedMessagesAsync(
         Guid roomId,
+        Guid userId,
         long lastSequence,
-        int limit,
-        CancellationToken ct = default);
+        int pageSize,
+        CancellationToken cancellationToken = default);
 }
-
-public sealed record MissedMessagesPage(
-    IReadOnlyList<Message> Messages,
-    bool HasMore);
